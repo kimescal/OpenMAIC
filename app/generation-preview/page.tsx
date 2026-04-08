@@ -34,7 +34,7 @@ const log = createLogger('GenerationPreview');
 
 function GenerationPreviewContent() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const hasStartedRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -365,11 +365,37 @@ function GenerationPreviewContent() {
         id: stageId,
         name: extractTopicFromRequirement(currentSession.requirements.requirement),
         description: '',
-        language: currentSession.requirements.language || 'zh-CN',
+        language: undefined, // set after language directive inference
         style: 'professional',
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
+
+      // ── Step 0: Infer language directive (before all generation) ──
+      let languageDirective: string | undefined;
+      try {
+        const ldResp = await fetch('/api/generate/language-directive', {
+          method: 'POST',
+          headers: getApiHeaders(),
+          body: JSON.stringify({
+            requirement: currentSession.requirements.requirement,
+            pdfTextSample: currentSession.pdfText?.slice(0, 200),
+            userBio: currentSession.requirements.userBio,
+            appLocale: locale,
+          }),
+          signal,
+        });
+        if (ldResp.ok) {
+          const ldData = await ldResp.json();
+          if (ldData.success && ldData.directive) {
+            languageDirective = ldData.directive;
+            stage.languageDirective = languageDirective;
+            log.debug(`Language directive: "${languageDirective}"`);
+          }
+        }
+      } catch (e) {
+        log.warn('Language directive inference failed, continuing without:', e);
+      }
 
       if (settings.agentMode === 'auto') {
         const agentStepIdx = activeSteps.findIndex((s) => s.id === 'agent-generation');
@@ -444,7 +470,8 @@ function GenerationPreviewContent() {
             headers: getApiHeaders(),
             body: JSON.stringify({
               stageInfo: { name: stage.name, description: stage.description },
-              language: currentSession.requirements.language || 'zh-CN',
+              language:
+                languageDirective || locale || currentSession.requirements.language || 'zh-CN',
               availableAvatars: allAvatars.map((a) => a.path),
               avatarDescriptions: allAvatars.map((a) => ({ path: a.path, desc: a.desc })),
               availableVoices: getAvailableVoicesForGeneration(),
@@ -538,6 +565,7 @@ function GenerationPreviewContent() {
               imageMapping,
               researchContext: currentSession.researchContext,
               agents,
+              languageDirective,
             }),
             signal,
           })
@@ -638,6 +666,7 @@ function GenerationPreviewContent() {
         name: stage.name,
         description: stage.description,
         language: stage.language,
+        languageDirective: stage.languageDirective,
         style: stage.style,
       };
 
@@ -692,6 +721,7 @@ function GenerationPreviewContent() {
           agents,
           previousSpeeches: [],
           userProfile,
+          languageDirective: stage.languageDirective,
         }),
         signal,
       });

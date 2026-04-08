@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
         name: string;
         description?: string;
         language?: string;
+        languageDirective?: string;
         style?: string;
       };
       stageId: string;
@@ -66,11 +67,9 @@ export async function POST(req: NextRequest) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'stageId is required');
     }
 
-    // Ensure outline has language from stageInfo (fallback for older outlines)
-    const outline: SceneOutline = {
-      ...rawOutline,
-      language: rawOutline.language || (stageInfo?.language as 'zh-CN' | 'en-US') || 'zh-CN',
-    };
+    // Use outline as-is, languageDirective comes from stageInfo
+    const outline: SceneOutline = { ...rawOutline };
+    const langDirective = stageInfo?.languageDirective;
 
     // ── Model resolution from request headers ──
     const { model: languageModel, modelInfo, modelString } = resolveModelFromHeaders(req);
@@ -149,6 +148,7 @@ export async function POST(req: NextRequest) {
       hasVision,
       generatedMediaMapping,
       agents,
+      langDirective,
     );
 
     if (!content) {
